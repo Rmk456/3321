@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyvmVlZC7uF900oRrKxHFzfjjLYbBaMGAqn_O2O2zZ0-rktAZUQUI2H7AJdkzZI25Zu/exec';
+
   const params = new URLSearchParams(window.location.search);
   const isScreenshotMode = params.get('screenshot') === '1';
   const queryP = params.has('p') ? Math.max(0, Math.min(1, parseFloat(params.get('p')) || 0)) : null;
@@ -461,13 +463,22 @@
   }
 
   if (bookingForm) {
-    bookingForm.addEventListener('submit', (e) => {
+    const submitBtn = bookingForm.querySelector('button[type="submit"]');
+    const defaultBtnText = submitBtn ? submitBtn.textContent : 'Отправить заявку на осмотр';
+    const defaultErrorText = formErrorEl
+      ? formErrorEl.textContent
+      : 'Пожалуйста, укажите модель автомобиля и контакт для связи.';
+
+    bookingForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const serviceVal = document.getElementById('service-field').value.trim();
       const carVal = document.getElementById('car-field').value.trim();
       const contactVal = document.getElementById('contact-field').value.trim();
+      const websiteEl = document.getElementById('website-field');
+      const honeypotVal = websiteEl ? websiteEl.value.trim() : '';
 
       if (!carVal || !contactVal) {
+        formErrorEl.textContent = defaultErrorText;
         formErrorEl.hidden = false;
         if (!carVal) {
           document.getElementById('car-field').focus();
@@ -477,12 +488,62 @@
         return;
       }
 
+      const hasLetters = /[a-zA-Zа-яА-ЯёЁ@]/.test(contactVal);
+      const digitsCount = contactVal.replace(/\D/g, '').length;
+      const isValidContact = hasLetters ? contactVal.length >= 4 : digitsCount >= 8;
+
+      if (!isValidContact) {
+        formErrorEl.textContent = 'Укажите корректный номер телефона (минимум 8 цифр) или @username в Telegram.';
+        formErrorEl.hidden = false;
+        document.getElementById('contact-field').focus();
+        return;
+      }
+
       formErrorEl.hidden = true;
-      summaryTextEl.textContent = `Автомобиль: ${carVal}. Направление: ${serviceVal}. Свяжемся по контакту ${contactVal}, чтобы согласовать время личного осмотра в мастерской.`;
-      formViewEl.hidden = true;
-      successViewEl.hidden = false;
-      bookingForm.reset();
-      modalDoneBtn.focus();
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Отправляем...';
+      }
+
+      const payload = {
+        name: 'Заявка KAZE WORKS',
+        phone: contactVal,
+        service: serviceVal,
+        comment: `Автомобиль: ${carVal}`,
+        honeypot: honeypotVal,
+      };
+
+      try {
+        const res = await fetch(SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const result = await res.json();
+        if (!result || !result.ok) {
+          throw new Error((result && result.error) || 'Ошибка сервера');
+        }
+
+        summaryTextEl.textContent = `Автомобиль: ${carVal}. Направление: ${serviceVal}. Свяжемся по контакту ${contactVal}, чтобы согласовать время личного осмотра в мастерской.`;
+        formViewEl.hidden = true;
+        successViewEl.hidden = false;
+        bookingForm.reset();
+        modalDoneBtn.focus();
+      } catch (err) {
+        console.error('Ошибка отправки заявки:', err);
+        formErrorEl.textContent = 'Не удалось отправить заявку. Проверьте интернет и попробуйте ещё раз.';
+        formErrorEl.hidden = false;
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = defaultBtnText;
+        }
+      }
     });
   }
 
